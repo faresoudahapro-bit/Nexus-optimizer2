@@ -109,8 +109,13 @@ class TweakTests(unittest.TestCase):
 
 
 class PowerAndConfigTests(unittest.TestCase):
-    def test_low_footprint_is_noop_outside_windows(self):
-        self.assertFalse(power.set_low_footprint(True))
+        def test_low_footprint_never_raises(self):
+        import sys
+        result = power.set_low_footprint(True)
+        self.assertIsInstance(result, bool)
+        if sys.platform != "win32":
+            self.assertFalse(result)  # sans effet hors Windows
+        power.set_low_footprint(False)  # remet la priorité normale pour la suite des tests
 
     def test_eco_mode_disables_animations_and_slows_refresh(self):
         with tempfile.TemporaryDirectory() as d:
