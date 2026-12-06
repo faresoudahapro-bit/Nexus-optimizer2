@@ -109,7 +109,7 @@ class TweakTests(unittest.TestCase):
 
 
 class PowerAndConfigTests(unittest.TestCase):
-        def test_low_footprint_never_raises(self):
+    def test_low_footprint_never_raises(self):
         import sys
         result = power.set_low_footprint(True)
         self.assertIsInstance(result, bool)
