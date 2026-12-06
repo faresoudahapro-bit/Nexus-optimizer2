@@ -1,0 +1,108 @@
+name: Build EXE + installateur
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # nécessaire uniquement pour joindre l'installateur à une Release (tag v*)
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Vérifier la structure du dépôt
+        shell: pwsh
+        run: |
+          $required = "main.py","requirements.txt","nexus/__init__.py","nexus/core/config.py","nexus/dns/benchmark.py",
+                      "nexus/tweaks/engine.py","nexus/ui/main_window.py","resources/icons/nexus.ico","config/default_config.json",
+                      "installer/nexus.iss"
+          $missing = $required | Where-Object { -not (Test-Path $_) }
+          if ($missing) {
+            Get-ChildItem -Recurse -Depth 2 | Select-Object -ExpandProperty FullName
+            throw "Fichiers manquants dans le dépôt (le dossier nexus/ doit être à côté de main.py) : $($missing -join ', ')"
+          }
+
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Tests automatisés
+        run: python -m unittest discover -s tests -t .
+
+      - name: Lire la version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = python -c "from nexus import __version__; print(__version__)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      # --onedir (et non --onefile) : démarrage plus rapide, rien à extraire dans %TEMP% à chaque lancement.
+      - name: Compilation PyInstaller (dossier)
+        run: >
+          pyinstaller --noconfirm --clean --onedir --windowed
+          --name NEXUS_OPTIMIZER
+          --icon resources/icons/nexus.ico
+          --add-data "resources;resources"
+          --add-data "config;config"
+          --exclude-module tkinter
+          --paths .
+          --collect-submodules nexus
+          main.py
+
+      # Lance l'exécutable compilé avec --selftest : échoue ici (et non chez l'utilisateur) si un module manque.
+      - name: Test de démarrage de l'exécutable
+        shell: pwsh
+        run: |
+          $dir = "dist\NEXUS_OPTIMIZER"
+          $p = Start-Process "$dir\NEXUS_OPTIMIZER.exe" -ArgumentList "--selftest" -Wait -PassThru
+          if (Test-Path "$dir\selftest.txt") { Get-Content "$dir\selftest.txt"; Remove-Item "$dir\selftest.txt" }
+          if ($p.ExitCode -ne 0) { throw "Auto-test de l'exécutable échoué (code $($p.ExitCode))" }
+
+      - name: Installer Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Compilation de l'installateur
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" installer\nexus.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Empreinte SHA-256
+        shell: pwsh
+        run: |
+          Get-FileHash dist\installer\NEXUS_OPTIMIZER_Setup_${{ steps.ver.outputs.version }}.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Tee-Object dist\installer\SHA256.txt
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS_OPTIMIZER_Setup
+          path: |
+            dist/installer/NEXUS_OPTIMIZER_Setup_*.exe
+            dist/installer/SHA256.txt
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: NEXUS_OPTIMIZER_portable
+          path: dist/NEXUS_OPTIMIZER/
+
+      # Publication : pousser un tag « v0.2.0 » crée une Release avec l'installateur.
+      - name: Publier la Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/installer/NEXUS_OPTIMIZER_Setup_*.exe
+            dist/installer/SHA256.txt
+          generate_release_notes: true
