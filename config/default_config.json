@@ -1,0 +1,19 @@
+{
+  "language": "fr",
+  "animations": true,
+  "eco_mode": true,
+  "low_priority": true,
+  "notifications": true,
+  "notification_duration_s": 5,
+  "refresh_interval_ms": 2000,
+  "dns": {
+    "disabled_providers": [],
+    "timeout_s": 2.0,
+    "warm_repetitions": 3,
+    "cold_per_domain": 1,
+    "parallel": 1,
+    "include_ipv6": false,
+    "icmp": false,
+    "domains": ["google.com", "cloudflare.com", "microsoft.com", "github.com", "wikipedia.org"]
+  }
+}
